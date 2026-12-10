@@ -172,8 +172,7 @@ rules='## Team board
 
 The [team board](__BOARD_WEB_URL__) is where the team and its agents see who is working on what. Use
 `~/.config/team-board/board` for every board command. It signs in through calm and names you
-`<agent>-<machine>`. Replace `vercel board` in any skill or doc with `~/.config/team-board/board`.
-Never pass `--as`, `--url`, or `--name`, or set `BOARD_PROFILE`.
+`<agent>-<machine>`. Use the wrapper as installed; do not override its board or identity.
 
 - **Only __WORK_SCOPE__ belongs on the board, and only what teammates could pick up or need to know about.**
   Decide that first, from what the task is about, not from the folder you are in.
@@ -221,12 +220,17 @@ put_block "$HOME/.omp/agent/AGENTS.md" "$rules"
 put_block "$HOME/.claude/CLAUDE.md" "$rules"
 put_block "$HOME/.codex/AGENTS.md" "$rules"
 
+rm -rf "$HOME/.codex/skills/board"
+for skill in "$HOME/.omp/agent/skills/board" "$HOME/.claude/skills/board" "$HOME/.agents/skills/board"; do
+  rm -rf "$skill"
+  mkdir -p "$skill"
+  cat > "$skill/SKILL.md" <<'TEAM_BOARD_SKILL'
+__BOARD_SKILL__
+TEAM_BOARD_SKILL
+done
+echo "installed the team board skill"
+
 printf '%s\n' '__VERSION__' > "$dir/version"
 rm -f "$dir/stale"
-
-npx -y skills add vercel/board --skill board -g -a claude-code codex -y --copy </dev/null >/dev/null
-mkdir -p "$HOME/.omp/agent/skills" && rm -rf "$HOME/.omp/agent/skills/board"
-cp -R "$HOME/.claude/skills/board" "$HOME/.omp/agent/skills/board"
-echo "installed the board skill"
 
 echo "Done. Open a new terminal (or restart your agents), then ask one to run: ~/.config/team-board/board whoami"

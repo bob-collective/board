@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { installerSettings } from "@/lib/installer";
 
 const template = readFileSync(join(process.cwd(), "installer/install.sh"), "utf8");
+const skill = readFileSync(join(process.cwd(), "installer/SKILL.md"), "utf8").trimEnd();
 const channelRule =
   process.env.AGENT_CHANNEL_RULE ??
   "the one for the product or area you work in (`~/.config/team-board/board channels` lists them), unless the user names another.";
@@ -15,7 +16,8 @@ export function GET(request: NextRequest) {
   if (!settings) return new Response("The team board installer is not configured.", { status: 503 });
   const unversioned = template
     .replace("__BOARD_URL__", settings.apiUrl)
-    .replace("__BOARD_WEB_URL__", settings.webUrl)
+    .replace("__BOARD_SKILL__", () => skill)
+    .replaceAll("__BOARD_WEB_URL__", settings.webUrl)
     .replaceAll("__CALM_REPO__", settings.calmRepo)
     .replace("__CHANNEL_RULE__", channelRule.replaceAll("'", ""))
     .replaceAll("__WORK_SCOPE__", workScope.replace(/['"$`\\]/g, ""))
