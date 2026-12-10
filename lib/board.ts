@@ -55,17 +55,3 @@ export const team = board({
       }
     : {},
 });
-
-let url: Promise<string> | undefined;
-
-export function boardUrl(): Promise<string> {
-  url ??= team
-    .request("/whoami")
-    .then((response) => response.json())
-    .then((body: unknown) => {
-      if (body && typeof body === "object" && "url" in body && typeof body.url === "string") return body.url;
-      throw new Error("the board did not say its URL");
-    });
-  url.catch(() => (url = undefined));
-  return url;
-}
