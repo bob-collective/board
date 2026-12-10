@@ -115,8 +115,9 @@ case "${1:-}" in
   start)
     [ -n "$id" ] && { hold; "$b" tasks complete "$id" "Closed when the session moved on to other work."; }
     repo=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null)
-    id=$("$b" tasks create "$2" "$3" --claim --lease 1h ${repo:+--label "repo=$repo"} | grep -o 'msg_[A-Za-z0-9_-]*' | head -n 1)
-    [ -n "$id" ] && printf '%s\n%s\n' "$id" "$3" > "$state" ;;
+    id=$("$b" tasks create "$2" "$3" --claim --lease 1h --json ${repo:+--label "repo=$repo"} |
+      node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).task.id') || exit 1
+    printf '%s\n%s\n' "$id" "$3" > "$state" ;;
   progress) [ -n "$id" ] && { hold; "$b" reply "$id" "[progress] $2"; } ;;
   question) [ -n "$id" ] && { hold; "$b" reply "$id" "[question] $2"; "$b" tasks block "$id" "$2"; } ;;
   done) [ -n "$id" ] && { hold; "$b" tasks complete "$id" "$2"; rm -f "$state"; } ;;

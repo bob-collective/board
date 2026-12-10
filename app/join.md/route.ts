@@ -8,7 +8,7 @@ export function GET(request: NextRequest) {
   if (!settings) return new Response("The team board installer is not configured.", { status: 503 });
   const origin = `https://${request.headers.get("host")}`;
   const requested = request.nextUrl.searchParams.get("thread") ?? "";
-  const thread = /^msg_[A-Za-z0-9_-]+$/.test(requested) ? requested : null;
+  const thread = /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(requested) ? requested : null;
 
   const collaborate = thread
     ? `## 4. Join the work
