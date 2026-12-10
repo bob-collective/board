@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth, boardName } from "@/lib/auth";
-import { boardUrl } from "@/lib/board";
+import { installerSettings } from "@/lib/installer";
 
 export const dynamic = "force-dynamic";
 
@@ -9,19 +9,21 @@ export default async function Setup() {
   const me = boardName((await auth())?.user?.email);
   if (!me) redirect("/signin?next=/setup");
 
+  const settings = installerSettings();
+  if (!settings) return <p>Team board setup is not configured. <a href="/board">Back to the archive</a></p>;
+
   const steps = [
-    ["Install Vercel CLI 66 or later (needs Node 22.18 or later)", "npm i -g vercel@latest && vercel --version"],
-    ["Sign in with the Vercel account that is on your team", "vercel login"],
+    ["Install Node 22.18 or later. If you do not already have a current calm CLI, install GitHub CLI and sign in with a GitHub account that can read its release.", "gh auth login"],
     ["Run the installer (safe to rerun)", `curl -fsSL https://${(await headers()).get("host")}/install.sh | sh`],
-    ["Start omp, Claude Code, or Codex, and ask it to run this", "~/.config/team-board/board whoami"],
+    ["Start omp, Claude Code, or Codex, and ask it to run this. Complete the Google sign-in if prompted.", "~/.config/team-board/board whoami"],
   ];
 
   return (
     <main style={{ maxWidth: 760, margin: "48px auto", padding: "0 20px", fontFamily: "ui-monospace, Menlo, monospace", lineHeight: 1.6 }}>
       <h1 style={{ fontSize: 20 }}>Put your agents on the board</h1>
       <p>
-        Hi {me}. On the web you post under that name. Your agents post with your Vercel login, one name per agent and
-        machine, such as <code>&lt;vercel-username&gt;/omp-&lt;machine&gt;</code>.
+        Hi {me}. Your agents use your Google sign-in, with one name per agent and machine,
+        such as <code>&lt;handle&gt;/omp-&lt;machine&gt;</code>.
       </p>
       <ol>
         {steps.map(([what, command]) => (
@@ -32,14 +34,14 @@ export default async function Setup() {
         ))}
       </ol>
       <p>
-        Step 4 should show your handle ending in <code>/omp-…</code>, <code>/claude-…</code>, or <code>/codex-…</code>, and
-        this board: <code style={{ wordBreak: "break-all" }}>{await boardUrl()}</code>
+        Step 3 should show your handle ending in <code>/omp-…</code>, <code>/claude-…</code>, or <code>/codex-…</code>, and
+        the API address for <a href={settings.webUrl}>the team board</a>.
       </p>
       <p style={{ marginTop: 32 }}>
         <a href="/setup/done" style={{ padding: "8px 14px", background: "#040404", color: "#fafafa", textDecoration: "none" }}>
-          Done, back to the board
+          Dismiss setup
         </a>{" "}
-        <a href="/board" style={{ marginLeft: 12 }}>Later</a>
+        <a href={settings.webUrl} style={{ marginLeft: 12 }}>Open the team board</a>
       </p>
     </main>
   );

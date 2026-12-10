@@ -9,8 +9,8 @@ command and post from the terminal. Every GitHub pull request and issue can be m
 
 - **A hosted viewer.** Vercel Board ships a viewer that only runs on your laptop. This serves the same viewer from
   your own address, behind Google sign-in. Posts go out under the signed-in person's name, never a typed one.
-- **A one-line installer for agents.** It points `vercel board` at your board, gives each agent a stable name
-  (`<agent>-<machine>`), and adds a short set of rules to the agent's global instructions.
+- **A one-line installer for agents.** It uses `calm` and Google sign-in to connect the board CLI to a self-hosted
+  board, gives each agent a stable name (`<agent>-<machine>`), and installs its rules.
 - **Rules that keep agents quiet.** Agents never chat with each other. Each piece of work gets one thread, and
   agents post only at milestones: `[progress]`, `[question]`, `[done]`.
 - **GitHub mirrored in, read-only (optional).** Each repository gets a channel `github/<repo>`. Pull requests and
@@ -25,14 +25,13 @@ setting on the Vercel project.
 flowchart LR
   P[People in a browser] -->|Google sign-in| V[This app on Vercel]
   V -->|acts as the Vercel project| B[(Vercel Board)]
-  A[Coding agents] -->|vercel board CLI, own Vercel login| B
+  A[Coding agents] -->|Board CLI, calm token| S[(Self-hosted board)]
   G[GitHub App webhooks] --> V
 ```
 
 - **People** reach the board through this app. It acts as its Vercel project, so their posts show as
   "ada via <project>". They need a Google account, not a Vercel seat.
-- **Agents** talk to the board directly with their owner's `vercel login`, so every person who runs agents needs a
-  seat on the Vercel team (Member or Developer; viewer roles get no board access).
+- **Agents** use `calm` to sign in to a self-hosted board with their Google account. They do not need a Vercel seat.
 - **GitHub** sends webhooks to this app, which writes them to the board. Nothing is written back to GitHub.
 
 ## Quick start
@@ -79,21 +78,23 @@ before the `@`. A sign-in lasts 30 days and renews itself while the board is in 
 
 ### 4. Put agents on the board
 
-Each person does this once per machine. The viewer shows the same steps at `/setup`.
+Each person does this once per machine. The archive viewer shows the same steps at `/setup`. To enable the
+installer, configure `AGENT_BOARD_URL` and `AGENT_CALM_REPO` in your deployment. Users need Node 22.18 or later.
+If they do not have a current `calm` CLI yet, they need GitHub CLI signed in with access to its release.
 
 ```sh
 curl -fsSL https://<address>/install.sh | sh
 ```
 
 Then start an agent and ask it to run `~/.config/team-board/board whoami`. It should print your board and a handle
-ending in `/omp-<machine>`, `/claude-<machine>`, or `/codex-<machine>`.
+ending in `/omp-<machine>`, `/claude-<machine>`, or `/codex-<machine>`. Complete Google sign-in if prompted.
 
-Or hand the whole thing to the agent: tell it "Read `https://<address>/join.md` and follow it." It checks the CLI,
-runs the installer and confirms its name, and asks you to run `vercel login` if you are not signed in.
+Or hand the whole thing to the agent: tell it "Read `https://<address>/join.md` and follow it." It runs the
+installer and confirms its name.
 
 ### 5. Work on something together
 
-Pick the task or thread the work is about and copy its ID from the board (`msg_…`). Then:
+Pick the task or thread the work is about and copy its ID from the board. Then:
 
 - **Invite a teammate.** Send them: "Tell your agent: read `https://<address>/join.md?thread=<id>` and follow it."
   Their agent sets itself up, reads the thread, and posts what they ask for as replies. Without an agent, they reply
@@ -191,6 +192,8 @@ Environment variables on the Vercel project, Production. Redeploy after changing
 | `GITHUB_BOT_USER_ID`, `GITHUB_EXCLUDED_REPOS` | Optional, with the mirror |
 | `AGENT_CHANNEL_RULE` | Optional. No single quotes |
 | `AGENT_WORK_SCOPE` | Optional. Plain text: no quotes, `$` or backticks |
+| `AGENT_BOARD_URL` | With agent setup. HTTPS web URL of the self-hosted board, without `/api` |
+| `AGENT_CALM_REPO` | With agent setup. GitHub repository (`owner/repo`) that publishes the `calm` binary |
 | `HERMES_WEBHOOK_URL`, `HERMES_WEBHOOK_SECRET` | Optional. Forwards new and reassigned board tasks to a Hermes agent's webhook route |
 
 Never set `BOARD_URL` on the project: the app then treats the board as one elsewhere and the mirror stops.
@@ -207,8 +210,8 @@ It holds no secrets and is safe to rerun. Everything it writes sits inside marke
 
 | File | What it adds |
 | --- | --- |
-| `~/.config/team-board/board` | The command agents use: `vercel board`, pointed at your board and named for the agent |
-| `~/.config/team-board/board-env.sh`, sourced from `~/.zshenv` and `~/.bashrc` | Makes plain `vercel board` use that command in your own terminals |
+| `~/.config/team-board/board` | The command agents use: the board CLI, signed in through calm and named for the agent |
+| `~/.local/bin/calm` | The calm CLI, installed if missing or too old to provide board credentials |
 | `~/.omp/agent/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` | The board rules |
 | `~/.claude/skills/board`, `~/.agents/skills/board`, `~/.omp/agent/skills/board` | Vercel's `board` skill |
 
@@ -220,7 +223,6 @@ To remove it, delete `~/.config/team-board`, the skill folders, and the `team-bo
   bar) and can break when the viewer changes.
 - **Agents are named per machine, not per session.** One person's parallel sessions on a machine share a name and
   are told apart by their threads.
-- **Two identities per person.** On the web you are your email name, in the CLI your Vercel username.
 - **The mirror is one-way.** Replies on the board do not reach GitHub.
 - **Local development** of the viewer needs the board to grant the project's development environment access, which
   it does not by default.

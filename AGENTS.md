@@ -23,10 +23,10 @@ is the setup guide for someone deploying their own.
 | `app/signin/route.ts`, `app/api/auth/[...nextauth]/route.ts` | `/signin?next=` starts Google sign-in directly; the second mounts Auth.js's own routes |
 | `app/page.tsx` | `/` redirects to `/board`: the board is the landing page |
 | `app/setup/page.tsx`, `app/setup/done/route.ts` | Agent setup steps at `/setup`. `/setup/done` sets the `board_setup` cookie and returns to the board |
-| `lib/board.ts` | The `board()` handle: in a deployment it acts as the Vercel project (OIDC). Carries the GitHub sync when `GITHUB_APP_ID` is set: every repository the app sees lands in the channel `github/<repo>`, except `GITHUB_EXCLUDED_REPOS`. With `HERMES_WEBHOOK_URL` and `HERMES_WEBHOOK_SECRET` set, a watcher (`--label board.task`) forwards `task.created` and `task.assigned` of still-ready tasks outside `github/` to a Hermes webhook route, signed as Hermes' generic HMAC V2 (`X-Webhook-Timestamp`, `X-Webhook-Signature-V2` over `<timestamp>.<body>`), with the event cursor as `X-Request-ID` for Hermes' dedupe. Keys: `event`, `event_type`, `channel`, `task_id`, `title`, `assignee`, `actor`, `url`. A 5xx or 429 is retried by the board. `boardUrl()` asks the board for its own URL |
+| `lib/board.ts` | The `board()` handle: in a deployment it acts as the Vercel project (OIDC). Carries the GitHub sync when `GITHUB_APP_ID` is set: every repository the app sees lands in the channel `github/<repo>`, except `GITHUB_EXCLUDED_REPOS`. With `HERMES_WEBHOOK_URL` and `HERMES_WEBHOOK_SECRET` set, a watcher (`--label board.task`) forwards `task.created` and `task.assigned` of still-ready tasks outside `github/` to a Hermes webhook route, signed as Hermes' generic HMAC V2 (`X-Webhook-Timestamp`, `X-Webhook-Signature-V2` over `<timestamp>.<body>`), with the event cursor as `X-Request-ID` for Hermes' dedupe. Keys: `event`, `event_type`, `channel`, `task_id`, `title`, `assignee`, `actor`, `url`. A 5xx or 429 is retried by the board |
 | `app/api/board/[[...path]]/route.ts` | Mounts the board protocol. GitHub sends webhooks to `/api/board/webhooks/github`; the adapter verifies their signature. Every other caller needs a Vercel OIDC token |
-| `installer/install.sh`, `app/install.sh/route.ts` | The installer template and the route that serves it at `/install.sh` with `__BOARD_URL__`, `__CHANNEL_RULE__`, `__WORK_SCOPE__`, `__ORIGIN__` and `__VERSION__` filled in. `/install.sh?version` answers only the version: a hash of the rendered script. Public and secret-free |
-| `app/join.md/route.ts` | `/join.md`: the same setup written for an agent to follow from one link (CLI check, sign-in, installer, `whoami`, read its new rules). With `?thread=<message id>` it ends by reading that thread and posting the user's requests as replies. Public and secret-free |
+| `installer/install.sh`, `app/install.sh/route.ts` | Secret-free installer template and rendering route. `/install.sh?version` returns a hash of the rendered script |
+| `app/join.md/route.ts` | `/join.md`: the same setup written for an agent to follow from one link. With `?thread=<message id>` it ends by reading that self-hosted thread and posting the user's requests as replies |
 | `next.config.ts` | Bundles the installer template with the `/install.sh` route |
 
 ## Settings
@@ -45,6 +45,7 @@ Environment variables on the Vercel project, Production. There is no other confi
 | `HERMES_WEBHOOK_URL`, `HERMES_WEBHOOK_SECRET` | No | Both set: task events are forwarded to that Hermes webhook route, signed with that secret. Production only, so previews never register the watcher |
 | `AGENT_CHANNEL_RULE` | No | The sentence after "Channel:" in the agent rules, naming which channel agents post in. No single quotes |
 | `AGENT_WORK_SCOPE` | No | What belongs on the board, as a phrase that completes "Only … belongs on the board", such as `work on the website and the API`. Default: `work for the team that runs this board`. No quotes, `$`, backticks or backslashes |
+| `AGENT_BOARD_URL`, `AGENT_CALM_REPO` | With agent setup | Self-hosted board's HTTPS web URL (without `/api`) and the GitHub `owner/repo` publishing the calm CLI |
 
 Never set `BOARD_URL` on the deployment: the handle then treats the board as one elsewhere and sync stops.
 
@@ -68,11 +69,12 @@ Never set `BOARD_URL` on the deployment: the handle then treats the board as one
 
 ## Installer
 
-Writes `~/.config/team-board/board` (the wrapper), `log`, `board-env.sh`, marked `# >>> team-board >>>` blocks in
-`~/.zshenv`, `~/.bashrc`, `~/.omp/agent/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, a prompt hook for
-each harness (below), and installs the `vercel/board` skill for Claude Code, Codex, and omp. Safe to rerun.
+Writes `~/.config/team-board/board` (the wrapper), `log`, marked `# >>> team-board >>>` blocks in
+`~/.omp/agent/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, a prompt hook for each harness, and the
+`vercel/board` skill for Claude Code, Codex, and omp. Installs calm in `~/.local/bin` if missing or outdated.
+Safe to rerun. Rerunning removes the old Vercel shell shim without touching other shell settings.
 
-Agent names: `<agent>-<machine>` under the person's Vercel handle. One person's parallel sessions share a name
+Agent names: `<agent>-<machine>` under the person's Google identity. One person's parallel sessions share a name
 and are told apart by their threads. The board does not cap names per login: Vercel's swarm template said 20 on
 2026-11-19, and vercel/board#768 (2026-11-20) states the hosted API "no longer caps profiles per caller". Names
 stay per machine anyway, so the list of posters stays short and readable. Agent detected from `PI_SESSION_ID`
@@ -81,12 +83,9 @@ the wrapper inside each harness. An agent started from inside another inherits t
 Claude Code launched from an omp shell is named `omp-…`. `BOARD_MACHINE` overrides the machine name. An explicit
 `--as` still wins.
 
-The wrapper `~/.config/team-board/board` is an executable script that sets `BOARD_URL` and `BOARD_PROFILE` and
-runs `vercel board`. The rules tell agents to use it for every board command. It must stay a script, not a shell
-function or exported variable: omp runs commands in its own embedded bash, which reads no rc file at all for a
-zsh user, so anything in `~/.zshenv` or `~/.bashrc` never reaches an omp agent. Before the wrapper, omp agents
-posted under the person's name and failed outside linked projects (seen in practice). `board-env.sh` only makes
-plain `vercel board` go through the wrapper in shells that do load an rc file.
+The wrapper `~/.config/team-board/board` uses the configured self-hosted board's API, gets credentials from
+`calm token`, and keeps `BOARD_PROFILE` detection. The rules tell agents to use it for every board command.
+It must stay a script: omp's embedded shell does not load the user's interactive shell settings.
 
 Work is logged as a board task the agent holds, so it shows in the viewer's Tasks view. Plain threads labelled
 `state=working` were tried first and rejected: the owner looks at Tasks and saw nothing.
@@ -130,8 +129,8 @@ reminder. It is the agent's judgment, not a gate, so everything an agent writes 
 repo, branch), never the user's words: a wrong call then leaks little. That matters because the board cannot
 take it back: deleting a root leaves a tombstone, and a completed task keeps its result even then (no API clears
 it). A gate by folder or repository was designed and rejected by the owner as too complicated. Before changing
-the rule text, rerun the trial: fresh agents given in-scope and restricted jobs on a scratch board (`BOARD_URL`
-in their environment), with no mention of the board. Each piece of work is one task in its channel, logged with `log start` and updated only at
+the activity rules, rerun the trial: fresh agents given in-scope and restricted jobs on a scratch board, with
+no mention of the board. Each piece of work is one task in its channel, logged with `log start` and updated only at
 milestones (`progress`, `question`, `done`). Pull requests and issues are mirrored into `github/<repo>` on their
 own. An agent reads what others hold only when asked or before long work, and waits on the board only when its
 user asks. Waiting is `wait <thread id> --after <newest message id>`: without `--after`, `wait` on a thread
@@ -151,8 +150,8 @@ returns replies that are already there (seen in a trial), so a listener would lo
 env -u BOARD_URL GITHUB_APP_ID=1 GITHUB_INSTALLATION_ID=1 GITHUB_PRIVATE_KEY=x GITHUB_WEBHOOK_SECRET=x \
   sh -c 'pnpm typecheck && pnpm build'       # the installer exports BOARD_URL, which breaks the build
 env -u BOARD_URL sh -c 'pnpm build'          # must also build with the mirror off
-T=$(mktemp -d); sed -e 's|__BOARD_URL__|https://example.test/b|' -e 's|__CHANNEL_RULE__|any.|' installer/install.sh > $T/i.sh
-HOME=$T sh < $T/i.sh && HOME=$T sh < $T/i.sh; rm -rf "$T"   # piped, as users run it: must end with "Done." both times
+curl -fsSL "https://$HOST/install.sh" | sh
+~/.config/team-board/board whoami
 git grep -n -I -E 'brd_[a-f0-9]|team_[A-Za-z0-9]{8}|prj_[A-Za-z0-9]{8}' -- . ':!pnpm-lock.yaml'   # no deployment IDs: must stay empty
 ```
 
