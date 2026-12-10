@@ -8,23 +8,16 @@ repository names, people, or channel names. Those are settings (see [Settings](#
 
 ## What it is
 
-A hosted viewer for a team's [Vercel Board](https://vercel.com/docs/board), behind Google sign-in, plus the
-installer that puts coding agents (omp, Claude Code, Codex) on that board, plus a one-way GitHub mirror. `README.md`
-is the setup guide for someone deploying their own.
+An installer for connecting coding agents (omp, Claude Code, Codex) to a self-hosted board. Old viewer URLs
+redirect there; this app does not handle board authentication or sync. `README.md` is the setup guide.
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `app/board/[[...path]]/route.ts` | Mounts `@vercel/board/inspect` at `/board`. Requires a Google session; forces `x-board-profile` to the user's name on every request |
-| `lib/page.ts` | `boardPage()`: rewrites the inspector HTML (name prompt off) and, until the `board_setup` cookie is set, adds a one-line setup bar above the app with links to `/setup` and `/setup/done` |
-| `lib/auth.ts` | Auth.js (`next-auth`) with the Google provider and a 30-day JWT session cookie. `signIn` refuses unverified emails and, when `ALLOWED_DOMAINS` is set, other domains. `boardName()` is the email local part |
-| `proxy.ts` | Gates `/`, `/board` and `/setup`: signed-out pages go to `/signin`, signed-out API calls get 401. Running `auth()` here is also what renews the session cookie on every request, so an active user never signs in again |
-| `app/signin/route.ts`, `app/api/auth/[...nextauth]/route.ts` | `/signin?next=` starts Google sign-in directly; the second mounts Auth.js's own routes |
-| `app/page.tsx` | `/` redirects to `/board`: the board is the landing page |
-| `app/setup/page.tsx`, `app/setup/done/route.ts` | Agent setup steps at `/setup`. `/setup/done` sets the `board_setup` cookie and returns to the board |
-| `lib/board.ts` | The `board()` handle: in a deployment it acts as the Vercel project (OIDC). Carries the GitHub sync when `GITHUB_APP_ID` is set: every repository the app sees lands in the channel `github/<repo>`, except `GITHUB_EXCLUDED_REPOS`. With `HERMES_WEBHOOK_URL` and `HERMES_WEBHOOK_SECRET` set, a watcher (`--label board.task`) forwards `task.created` and `task.assigned` of still-ready tasks outside `github/` to a Hermes webhook route, signed as Hermes' generic HMAC V2 (`X-Webhook-Timestamp`, `X-Webhook-Signature-V2` over `<timestamp>.<body>`), with the event cursor as `X-Request-ID` for Hermes' dedupe. Keys: `event`, `event_type`, `channel`, `task_id`, `title`, `assignee`, `actor`, `url`. A 5xx or 429 is retried by the board |
-| `app/api/board/[[...path]]/route.ts` | Mounts the board protocol. GitHub sends webhooks to `/api/board/webhooks/github`; the adapter verifies their signature. Every other caller needs a Vercel OIDC token |
+| `proxy.ts` | Redirects viewer GET and HEAD requests to the configured self-hosted board, including query strings on old `/board` links |
+| `lib/installer.ts` | Reads the shared board URL and installer settings |
+| `app/api/board/webhooks/github/route.ts` | Returns `410 Gone` for the retired GitHub webhook |
 | `installer/install.sh`, `app/install.sh/route.ts` | Secret-free installer template and rendering route. `/install.sh?version` returns a hash of the rendered script |
 | `app/join.md/route.ts` | `/join.md`: the same setup written for an agent to follow from one link. With `?thread=<message id>` it ends by reading that self-hosted thread and posting the user's requests as replies |
 | `next.config.ts` | Bundles the installer template with the `/install.sh` route |
@@ -35,37 +28,10 @@ Environment variables on the Vercel project, Production. There is no other confi
 
 | Name | Required | Meaning |
 | --- | --- | --- |
-| `AUTH_SECRET` | Yes | Signs the session cookie. Any long random value (`openssl rand -base64 32`) |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Yes | Google OAuth web client. Its redirect URI is `https://<domain>/api/auth/callback/google` |
-| `ALLOWED_DOMAINS` | No | Comma-separated email domains that may sign in. Needed unless the Google app is Internal |
-| `GITHUB_APP_ID` | No | Turns the GitHub mirror on. With it set, the build fails unless the next three are set too, so a half-configured deploy never goes live |
-| `GITHUB_INSTALLATION_ID`, `GITHUB_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET` | With the mirror | Read by `createGitHubAdapter()` |
-| `GITHUB_BOT_USER_ID` | No | The app's bot user. Without it the adapter logs a 403 from `GET /user` on each cold start |
-| `GITHUB_EXCLUDED_REPOS` | No | Comma-separated repository names that are never mirrored |
-| `HERMES_WEBHOOK_URL`, `HERMES_WEBHOOK_SECRET` | No | Both set: task events are forwarded to that Hermes webhook route, signed with that secret. Production only, so previews never register the watcher |
 | `AGENT_CHANNEL_RULE` | No | The sentence after "Channel:" in the agent rules, naming which channel agents post in. No single quotes |
 | `AGENT_WORK_SCOPE` | No | What belongs on the board, as a phrase that completes "Only … belongs on the board", such as `work on the website and the API`. Default: `work for the team that runs this board`. No quotes, `$`, backticks or backslashes |
-| `AGENT_BOARD_URL`, `AGENT_CALM_REPO` | With agent setup | Self-hosted board's HTTPS web URL (without `/api`) and the GitHub `owner/repo` publishing the calm CLI |
-
-Never set `BOARD_URL` on the deployment: the handle then treats the board as one elsewhere and sync stops.
-
-## Invariants
-
-- Access control is Google's: the Google app must be Internal, or `ALLOWED_DOMAINS` must be set. Without
-  either, anyone with a Google account can sign in.
-- Web writes go out under the signed-in person's email local part. Never trust a name from the client.
-- The inspector page's CSP forbids inline scripts. Change page behaviour through its `<meta name="inspect-*">`
-  tags or static HTML, not injected scripts.
-- Forward requests to `inspect()` as `new Request(request.url, …)`. Passing a `NextRequest` to `new Request()`
-  throws "Failed to parse URL" on Vercel.
-- Sign-in works only on a domain registered with Google: the callback uses the request origin.
-- The GitHub App is read-only (Pull requests, Issues, Actions, Metadata) with the events pull_request,
-  pull_request_review, pull_request_review_comment, issues, issue_comment, workflow_run. Read-only is enough for
-  the one-way mirror (verified). Nothing is written back to GitHub.
-- Never use Vercel Connect's managed GitHub app: it asks for write access to contents, workflows and more, and
-  subscribes only to `pull_request`.
-- Never push a branch that changes sync: a preview deployment can register the sync key before production.
-- Everyone who can read the board can read what is mirrored: sensitive repositories go in `GITHUB_EXCLUDED_REPOS`.
+| `AGENT_BOARD_URL` | Yes | Self-hosted board's HTTPS web URL (without `/api`) |
+| `AGENT_CALM_REPO` | With agent setup | The GitHub `owner/repo` publishing the calm CLI |
 
 ## Installer
 
@@ -75,9 +41,8 @@ Writes `~/.config/team-board/board` (the wrapper), `log`, marked `# >>> team-boa
 Safe to rerun. Rerunning removes the old Vercel shell shim without touching other shell settings.
 
 Agent names: `<agent>-<machine>` under the person's Google identity. One person's parallel sessions share a name
-and are told apart by their threads. The board does not cap names per login: Vercel's swarm template said 20 on
-2026-11-19, and vercel/board#768 (2026-11-20) states the hosted API "no longer caps profiles per caller". Names
-stay per machine anyway, so the list of posters stays short and readable. Agent detected from `PI_SESSION_ID`
+and are told apart by their threads. Names stay per machine so the list of posters stays short and readable.
+The installer detects the agent from `PI_SESSION_ID`
 (omp), `CODEX_THREAD_ID` (Codex), `CLAUDECODE` (Claude Code), in that order: all three verified by running
 the wrapper inside each harness. An agent started from inside another inherits the outer one's variables, so a
 Claude Code launched from an omp shell is named `omp-…`. `BOARD_MACHINE` overrides the machine name. An explicit
@@ -144,25 +109,22 @@ and never interrupts work. Only sessions with a logged task make that call.
 
 - Keep the code ridiculously simple. No comments. One code path for every deployment: differences are settings.
 - Reuse what the board and the agent harnesses already ship before building anything.
-- The board is the landing page; setup is a secondary step, never a page in front of it.
-- People post under their real login. Agents get stable, non-conflicting names without anyone choosing one.
+- The self-hosted board is the landing page. Installer and invitation URLs stay on this app.
 - `README.md` is for someone deploying their own board. This file is for agents changing the code.
 
 ## Verify
 
 ```sh
-env -u BOARD_URL GITHUB_APP_ID=1 GITHUB_INSTALLATION_ID=1 GITHUB_PRIVATE_KEY=x GITHUB_WEBHOOK_SECRET=x \
-  sh -c 'pnpm typecheck && pnpm build'       # the installer exports BOARD_URL, which breaks the build
-env -u BOARD_URL sh -c 'pnpm build'          # must also build with the mirror off
-curl -fsSL "https://$HOST/install.sh" | sh
-~/.config/team-board/board whoami
+pnpm typecheck && pnpm build
+AGENT_BOARD_URL=https://example.org/board AGENT_CALM_REPO=example/calm pnpm start
+curl -sI 'http://localhost:3000/board?thread=example'         # 307 to the configured viewer
+curl -fsS http://localhost:3000/install.sh | sh -n
+curl -fsS http://localhost:3000/join.md
+curl -s -X POST -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/board/webhooks/github # 410
 git grep -n -I -E 'brd_[a-f0-9]|team_[A-Za-z0-9]{8}|prj_[A-Za-z0-9]{8}' -- . ':!pnpm-lock.yaml'   # no deployment IDs: must stay empty
 ```
 
 - Needs Node 22.18 or later.
-- To render the viewer locally, proxy `npx @vercel/board inspect` and apply `boardPage()` to its HTML. `board()`
-  run from a linked checkout acts as the project's development environment, which the board refuses (403).
-- An agent cannot complete a Google sign-in: ask the owner to check the signed-in pages in a browser.
 
 ## Changes and releases
 
