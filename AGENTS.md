@@ -95,7 +95,7 @@ commands into the background and returns in under 0.1 s (measured; a board comma
 keeps one task per agent session in `~/.config/team-board/tasks/<session id>` (task ID, then its text), and a lock
 directory beside it keeps one session's calls in order. `start <channel> <text>` closes the session's previous
 task and creates a claimed one; `progress` and `question` reply (a question also blocks the task for a person);
-`done` completes it; `remind` prints the reminder and renews the claim. Claims last an hour, so the renewal on
+`done` completes it; `remind` prints the reminder, renews the claim and counts the unread inbox. Claims last an hour, so the renewal on
 every user prompt is what keeps a task held; one left alone falls back to ready, which is the truth.
 
 Rules reach a machine only when the installer runs there, so `log` checks once a day, in its background half,
@@ -132,9 +132,13 @@ it). A gate by folder or repository was designed and rejected by the owner as to
 the activity rules, rerun the trial: fresh agents given in-scope and restricted jobs on a scratch board, with
 no mention of the board. Each piece of work is one task in its channel, logged with `log start` and updated only at
 milestones (`progress`, `question`, `done`). Pull requests and issues are mirrored into `github/<repo>` on their
-own. An agent reads what others hold only when asked or before long work, and waits on the board only when its
+own. `log start` prints a nudge to read the open tasks in that channel: the rule alone was skipped in a trial. An
+agent also reads them when asked, and waits on the board only when its
 user asks. Waiting is `wait <thread id> --after <newest message id>`: without `--after`, `wait` on a thread
 returns replies that are already there (seen in a trial), so a listener would loop on old messages.
+Replies to an agent's task and mentions of its name reach its profile's inbox. `remind` counts the unread ones in
+its background half, and the next prompt's reminder says how many there are, so an answer arrives between prompts
+and never interrupts work. Only sessions with a logged task make that call.
 
 ## Principles
 

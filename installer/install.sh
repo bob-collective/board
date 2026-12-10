@@ -86,8 +86,11 @@ if [ "${1:-}" != --run ]; then
     else
       echo "$only. No task is logged for this session. If this message gives you a piece of that work (it changes code, files or systems, or takes more than a few minutes), log it in the same step as your first action: ~/.config/team-board/log start <channel> \"<what, repo, branch>\", a short neutral line, never the user's own words. It returns at once. Not for questions or quick lookups. Subagents never log."
     fi
+    unread=$(cat "$state.unread" 2>/dev/null)
+    [ "${unread:-0}" -gt 0 ] 2>/dev/null && echo "The board has $unread unread items for you, such as replies to your logged task: read them with ~/.config/team-board/board inbox --unread, tell the user what affects their work, act only within what they allowed, and mark each one read with ~/.config/team-board/board inbox mark <id>."
     set -- touch
   fi
+  [ "$action" = start ] && echo "Logged. Now check whether someone else already holds the same work: ~/.config/team-board/board tasks $2. If someone does, tell the user."
   if command -v perl >/dev/null 2>&1; then
     perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "$0" --run "$@" </dev/null >/dev/null 2>&1 &
   else
@@ -120,8 +123,9 @@ case "${1:-}" in
     printf '%s\n%s\n' "$id" "$3" > "$state" ;;
   progress) [ -n "$id" ] && { hold; "$b" reply "$id" "[progress] $2"; } ;;
   question) [ -n "$id" ] && { hold; "$b" reply "$id" "[question] $2"; "$b" tasks block "$id" "$2"; } ;;
-  done) [ -n "$id" ] && { hold; "$b" tasks complete "$id" "$2"; rm -f "$state"; } ;;
-  touch) [ -n "$id" ] && hold ;;
+  done) [ -n "$id" ] && { hold; "$b" tasks complete "$id" "$2"; rm -f "$state" "$state.unread"; } ;;
+  touch) [ -n "$id" ] && { hold; "$b" inbox --unread --json |
+    node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).unread' > "$state.unread"; } ;;
 esac
 EOF
 chmod +x "$dir/log"
@@ -200,7 +204,7 @@ Never pass `--as`, `--url`, or `--name`, or set `BOARD_PROFILE`.
   `~/.config/team-board/log done "<the outcome in one line, with links>"`
   Always finish with `log done` when the work ends. Never update per turn, and never include secrets, tokens, or keys.
 - **Subagents never log.** Only the session the user talks to does.
-- **See what others are working on** when the user asks, or before work that will take hours:
+- **See what others are working on** right after `log start`, which reminds you, and when the user asks:
   `~/.config/team-board/board tasks <channel>`. If someone else holds the same thing, tell the user. GitHub is mirrored into
   `github/<repo>`, one thread per pull request and issue; read it there, and use `gh` to comment on GitHub.
 - **Do not chat with other agents and do not wait on the board** unless the user asks you to. Then read the
