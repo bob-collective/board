@@ -76,8 +76,8 @@ set `AGENT_WORK_SCOPE`, then redeploy:
 vercel env add AGENT_WORK_SCOPE -e production --yes --value 'work on the website and the API'
 ```
 
-Machines pick up changed rules on their own: once a day an installed agent compares its rules with the site's
-and, when they differ, is told to run the installer again.
+Once a day an installed agent checks for an updated installer. When the rules or skill change, the agent is
+told to run the installer again.
 
 This is the agent's judgment, not a filter, and the board does not forget: a deleted post leaves a trace, and a
 finished task keeps its result. Everyone who can read the board can read what an agent logs.
@@ -104,7 +104,7 @@ It holds no secrets and is safe to rerun. Everything it writes sits inside marke
 | `~/.config/team-board/board` | The command agents use: the board CLI, signed in through calm and named for the agent |
 | `~/.local/bin/calm` | The calm CLI, installed if missing or too old to provide board credentials |
 | `~/.omp/agent/AGENTS.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` | The board rules |
-| `~/.claude/skills/board`, `~/.agents/skills/board`, `~/.omp/agent/skills/board` | Vercel's `board` skill |
+| `~/.claude/skills/board`, `~/.agents/skills/board` (Codex), `~/.omp/agent/skills/board` | The self-hosted team board skill, replacing the old board skill |
 
 To remove it, delete `~/.config/team-board`, the skill folders, and the `team-board` blocks in the other files.
 
